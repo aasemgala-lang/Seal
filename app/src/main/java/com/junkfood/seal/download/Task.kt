@@ -17,6 +17,7 @@ private val TypeInfo.id: String
         when (this) {
             is TypeInfo.CustomCommand -> "${template.id}_${template.name}"
             is TypeInfo.Playlist -> "$index"
+            is TypeInfo.Gallery -> "gallery_${index}_${extension}"
             TypeInfo.URL -> ""
         }
 
@@ -41,6 +42,8 @@ data class Task(
     sealed interface TypeInfo {
 
         @Serializable data class Playlist(val index: Int = 0) : TypeInfo
+
+        @Serializable data class Gallery(val index: Int, val extension: String) : TypeInfo
 
         @Serializable data class CustomCommand(val template: CommandTemplate) : TypeInfo
 

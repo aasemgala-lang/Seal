@@ -1,6 +1,5 @@
 package com.junkfood.seal.ui.page.downloadv2.configure
 
-import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -286,6 +285,7 @@ private fun ErrorPage(modifier: Modifier = Modifier, state: Error, onActionPost:
             when (this) {
                 is Action.FetchFormats -> url
                 is Action.FetchPlaylist -> url
+                is Action.FetchGallery -> url
                 else -> {
                     throw IllegalArgumentException()
                 }
@@ -623,16 +623,13 @@ private fun ConfigurePage(
                 }
             }
         }
-        val source = remember(url) { runCatching { Uri.parse(url) }.getOrNull() }
-        val host = source?.host.orEmpty().lowercase()
-        val firstPath = source?.pathSegments?.firstOrNull()
-        if ((host == "instagram.com" || host.endsWith(".instagram.com")) &&
-            firstPath in listOf("p", "reel", "reels", "tv")) {
+        val galleryPost = remember(url) { com.junkfood.seal.util.GalleryPostUrl.instagramPost(url) }
+        if (galleryPost != null) {
             FilledTonalButton(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                onClick = { onActionPost(Action.FetchPlaylist(url, preferences)) },
+                onClick = { onActionPost(Action.FetchGallery(url, preferences)) },
             ) {
-                Text(stringResource(R.string.carousel_select_items))
+                Text(stringResource(R.string.gallery_select_items))
             }
         }
         var expanded by remember { mutableStateOf(false) }

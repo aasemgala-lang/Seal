@@ -14,6 +14,16 @@ plugins {
     alias(libs.plugins.ktfmt.gradle)
 }
 
+// Build-time packaging of a separate GPLv2 gallery-dl CLI; no runtime pip or new native SDK.
+val galleryAssetDir = layout.buildDirectory.dir("generated/sealGalleryAssets")
+val galleryBundle = galleryAssetDir.map { it.file("seal-gallery-1.32.22.zip") }
+val galleryPackagingScript = rootProject.file("scripts/package_gallery.py")
+val packageGalleryEngine by tasks.registering(Exec::class) {
+    inputs.file(galleryPackagingScript)
+    outputs.file(galleryBundle)
+    commandLine("python3", galleryPackagingScript.absolutePath, galleryBundle.get().asFile.absolutePath)
+}
+
 val keystorePropertiesFile: File = rootProject.file("keystore.properties")
 
 val splitApks = !project.hasProperty("noSplits")
@@ -27,6 +37,7 @@ val currentVersionCode = currentVersion.code.toInt()
 
 android {
     compileSdk = 35
+    sourceSets.getByName("main").assets.srcDir(galleryAssetDir)
 
     if (keystorePropertiesFile.exists()) {
         val keystoreProperties = Properties()
@@ -191,3 +202,6 @@ dependencies {
     androidTestImplementation(libs.androidx.test.espresso.core)
     implementation(libs.androidx.compose.ui.tooling)
 }
+
+// Existing GitHub Actions workflow builds the gallery asset automatically.
+tasks.named("preBuild").configure { dependsOn(packageGalleryEngine) }

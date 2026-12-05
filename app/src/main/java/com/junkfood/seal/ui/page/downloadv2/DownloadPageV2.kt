@@ -112,6 +112,7 @@ import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialog
 import com.junkfood.seal.ui.page.downloadv2.configure.DownloadDialogViewModel
 import com.junkfood.seal.ui.page.downloadv2.configure.FormatPage
 import com.junkfood.seal.ui.page.downloadv2.configure.PlaylistSelectionPage
+import com.junkfood.seal.ui.page.downloadv2.configure.GallerySelectionPage
 import com.junkfood.seal.ui.page.downloadv2.configure.PreferencesMock
 import com.junkfood.seal.ui.svg.DynamicColorImageVectors
 import com.junkfood.seal.ui.svg.drawablevectors.download
@@ -180,6 +181,7 @@ enum class Filter {
 private fun Task.mediaType(state: Task.State): MediaFileType {
     val path = (state.downloadState as? Completed)?.filePath
     if (!path.isNullOrBlank()) return MediaFileType.fromPath(path)
+    (type as? Task.TypeInfo.Gallery)?.let { return MediaFileType.fromPath("item.${it.extension}") }
     val command = type as? Task.TypeInfo.CustomCommand
     if (command != null) {
         val flags = command.template.template.split(Regex("\\s+"))
@@ -320,6 +322,10 @@ fun DownloadPageV2(
             )
         }
 
+        is DownloadDialogViewModel.SelectionState.GallerySelection -> GallerySelectionPage(
+            state = selectionState,
+            onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
+        )
         DownloadDialogViewModel.SelectionState.Idle -> {}
     }
 }

@@ -324,6 +324,11 @@ fun DownloadPage(
                     state = selectionState,
                     onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
                 )
+            is DownloadDialogViewModel.SelectionState.GallerySelection ->
+                com.junkfood.seal.ui.page.downloadv2.configure.GallerySelectionPage(
+                    state = selectionState,
+                    onDismissRequest = { dialogViewModel.postAction(Action.Reset) },
+                )
             else -> {}
         }
         DownloadSettingDialog(

@@ -6,6 +6,9 @@ import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.download.DownloaderV2
 import com.junkfood.seal.download.Task
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.GalleryEngine
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
 import com.junkfood.seal.util.PlaylistResult
 import com.junkfood.seal.util.VideoInfo
 import com.yausername.youtubedl_android.YoutubeDL
@@ -26,6 +29,12 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
         data class PlaylistSelection(
             val result: PlaylistResult,
+            val sourceUrl: String,
+            val preferences: DownloadUtil.DownloadPreferences,
+        ) : SelectionState
+
+        data class GallerySelection(
+            val items: List<GalleryEngine.Item>,
             val sourceUrl: String,
             val preferences: DownloadUtil.DownloadPreferences,
         ) : SelectionState
@@ -62,6 +71,11 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
         data object Reset : Action
 
         data class FetchPlaylist(
+            val url: String,
+            val preferences: DownloadUtil.DownloadPreferences,
+        ) : Action
+
+        data class FetchGallery(
             val url: String,
             val preferences: DownloadUtil.DownloadPreferences,
         ) : Action
@@ -105,6 +119,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                 is Action.ProceedWithURLs -> proceedWithUrls(this)
                 is Action.FetchFormats -> fetchFormat(this)
                 is Action.FetchPlaylist -> fetchPlaylist(this)
+                is Action.FetchGallery -> fetchGallery(this)
                 is Action.DownloadWithPreset -> downloadWithPreset(urlList, preferences)
                 is Action.RunCommand -> runCommand(url, template, preferences)
                 Action.HideSheet -> hideDialog()
@@ -151,6 +166,26 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     }
             }
         mSheetStateFlow.update { SheetState.Loading(taskKey = "FetchPlaylist_$url", job = job) }
+    }
+
+    private fun fetchGallery(action: Action.FetchGallery) {
+        val (url, preferences) = action
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val items = GalleryEngine.list(url, preferences)
+                mSelectionStateFlow.value = SelectionState.GallerySelection(items, url, preferences)
+                mSheetStateFlow.value = SheetState.InputUrl
+                hideDialog()
+            } catch (e: TimeoutCancellationException) {
+                mSheetStateFlow.value = SheetState.Error(action, IllegalStateException("Gallery request timed out"))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                mSheetStateFlow.value = SheetState.Error(action, e)
+            }
+        }
+        mSheetStateFlow.value = SheetState.Loading("FetchGallery_$url", job)
+        job.start()
     }
 
     private fun fetchFormat(action: Action.FetchFormats) {
@@ -229,7 +264,8 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
     private fun cancel(): Boolean {
         return when (val state = sheetState) {
             is SheetState.Loading -> {
-                val res = YoutubeDL.destroyProcessById(id = state.taskKey)
+                val res = if (state.taskKey.startsWith("FetchGallery_")) true
+                    else YoutubeDL.destroyProcessById(id = state.taskKey)
                 if (res) {
                     state.job.cancel()
                 }

@@ -20,6 +20,7 @@ import com.junkfood.seal.download.Task.RestartableAction.Download
 import com.junkfood.seal.download.Task.RestartableAction.FetchInfo
 import com.junkfood.seal.download.Task.TypeInfo
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.GalleryEngine
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.NotificationUtil
 import com.junkfood.seal.util.PreferenceUtil
@@ -259,10 +260,10 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
 
     private fun Task.prepare() {
         check(downloadState == Idle)
-        if (type is TypeInfo.CustomCommand) {
-            execute()
-        } else {
-            fetchInfo()
+        when (type) {
+            is TypeInfo.CustomCommand -> execute()
+            is TypeInfo.Gallery -> downloadGallery()
+            else -> fetchInfo()
         }
     }
 
@@ -393,7 +394,7 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
     private fun Task.cancelImpl(): Boolean {
         when (val preState = downloadState) {
             is DownloadState.Cancelable -> {
-                val res = YoutubeDL.destroyProcessById(preState.taskId)
+                val res = if (type is TypeInfo.Gallery) true else YoutubeDL.destroyProcessById(preState.taskId)
                 if (res) {
                     preState.job.cancel()
                     val progress = if (preState is Running) preState.progress else null
@@ -422,13 +423,53 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
             is DownloadState.Restartable -> {
                 downloadState =
                     when (preState.action) {
-                        Download -> if (type is TypeInfo.CustomCommand || info == null) Idle else ReadyWithInfo
+                        Download -> if (type is TypeInfo.CustomCommand || type is TypeInfo.Gallery || info == null) Idle else ReadyWithInfo
                         FetchInfo -> Idle
                     }
             }
             else -> {
                 throw IllegalStateException()
             }
+        }
+    }
+
+    /** One queue entry per selected gallery item, with its real saved path. */
+    private fun Task.downloadGallery() {
+        val task = this
+        val gallery = type as TypeInfo.Gallery
+        check(downloadState == Idle)
+        scope.launch(start = CoroutineStart.LAZY) {
+            try {
+                NotificationUtil.notifyProgress(viewState.title, notificationId, -1, id)
+                val path = GalleryEngine.download(url, gallery.index, gallery.extension, preferences)
+                if (taskStateMap[task]?.downloadState !is Running) return@launch
+                val file = java.io.File(path)
+                viewState = viewState.copy(title = file.name, fileSizeApprox = file.length().toDouble())
+                downloadState = Completed(path.takeUnless { preferences.privateMode })
+                val intent = FileUtil.createIntentForOpeningFile(path)?.let {
+                    PendingIntent.getActivity(appContext, notificationId, it,
+                        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+                }
+                NotificationUtil.finishNotification(notificationId, viewState.title,
+                    appContext.getString(R.string.download_finish_notification), intent)
+                ToastUtil.makeToastSuspend(appContext.getString(R.string.status_completed))
+            } catch (e: kotlinx.coroutines.TimeoutCancellationException) {
+                if (taskStateMap[task]?.downloadState is Running) {
+                    val error = IllegalStateException("Gallery request timed out")
+                    downloadState = Error(error, Download)
+                    NotificationUtil.notifyError(viewState.title, R.string.download_error_msg, notificationId, error.message.orEmpty())
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                if (taskStateMap[task]?.downloadState !is Running) return@launch
+                downloadState = Error(e, Download)
+                NotificationUtil.notifyError(viewState.title, R.string.download_error_msg, notificationId, e.stackTraceToString())
+            }
+        }.also { job ->
+            downloadState = Running(job = job, taskId = id)
+            watchJob(job, Download)
+            job.start()
         }
     }
 

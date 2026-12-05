@@ -460,4 +460,9 @@
     <string name="carousel_preview_limit">تظهر فقط العناصر التي يتيحها المحرك. المعاينات قد تختلف عن الصور الأصلية، وقد لا تظهر بعض شرائح الصور.</string>
     <string name="carousel_item_unavailable">العنصر %1$d غير متاح</string>
     <string name="carousel_slide_hint">الرابط يشير إلى الشريحة %1$d. طابق المعاينة يدويًا لأن ترتيب القائمة قد يختلف.</string>
+    <string name="gallery_select_items">اختيار الصور والفيديوهات</string>
+    <string name="gallery_select_hint">حدد الملفات المطلوبة وتأكد من ترتيب العناصر قبل التحميل.</string>
+    <string name="gallery_photo">صورة</string>
+    <string name="gallery_video">فيديو</string>
+    <string name="gallery_download_selected">تحميل المحدد (%1$d)</string>
 </resources>
