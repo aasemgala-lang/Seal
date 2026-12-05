@@ -26,7 +26,10 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
         data class PlaylistSelection(val result: PlaylistResult) : SelectionState
 
-        data class FormatSelection(val info: VideoInfo) : SelectionState
+        data class FormatSelection(
+            val info: VideoInfo,
+            val preferences: DownloadUtil.DownloadPreferences,
+        ) : SelectionState
     }
 
     sealed interface SheetState {
@@ -132,7 +135,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
                                 is VideoInfo -> {
                                     mSelectionStateFlow.update {
-                                        SelectionState.FormatSelection(info = info)
+                                        SelectionState.FormatSelection(info = info, preferences = preferences)
                                     }
                                 }
                             }
@@ -159,7 +162,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                     .onSuccess { info ->
                         withContext(Dispatchers.Main) {
                             mSelectionStateFlow.update {
-                                SelectionState.FormatSelection(info = info)
+                                SelectionState.FormatSelection(info = info, preferences = preferences.copy(extractAudio = audioOnly))
                             }
                             hideDialog()
                         }

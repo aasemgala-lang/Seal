@@ -18,6 +18,7 @@ object TaskFactory {
     @CheckResult
     fun createWithConfigurations(
         videoInfo: VideoInfo,
+        basePreferences: DownloadPreferences,
         formatList: List<Format>,
         videoClips: List<VideoClip>,
         splitByChapter: Boolean,
@@ -45,8 +46,7 @@ object TaskFactory {
             (selectedSubtitles + selectedAutoCaptions).joinToString(separator = ",")
 
         val preferences =
-            DownloadPreferences.createFromPreferences()
-                .run {
+            basePreferences.run {
                     copy(
                         formatIdString = formatId,
                         videoClips = videoClips,

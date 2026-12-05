@@ -61,17 +61,14 @@ object UpdateUtil {
                     else -> YoutubeDL.UpdateChannel.STABLE
                 }
 
-            YoutubeDL.getInstance()
-                .updateYoutubeDL(appContext = context, updateChannel = channel)
-                .also {
-                    if (it == YoutubeDL.UpdateStatus.DONE) {
-                        YoutubeDL.getInstance().version(context)?.let {
-                            PreferenceUtil.encodeString(YT_DLP_VERSION, it)
-                        }
-                    }
-                    val now = System.currentTimeMillis()
-                    YT_DLP_UPDATE_TIME.updateLong(now)
+            EngineAccess.update {
+                val status = checkNotNull(YoutubeDL.getInstance()
+                    .updateYoutubeDL(appContext = context, updateChannel = channel)) {
+                    "yt-dlp update did not return a status"
                 }
+                YT_DLP_UPDATE_TIME.updateLong(System.currentTimeMillis())
+                status
+            }
         }
 
     private fun getLatestRelease(): Release =

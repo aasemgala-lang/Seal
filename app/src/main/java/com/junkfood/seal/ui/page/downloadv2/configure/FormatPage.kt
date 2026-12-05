@@ -94,7 +94,7 @@ import com.junkfood.seal.ui.page.download.VideoSelectionSlider
 import com.junkfood.seal.ui.page.settings.general.DialogCheckBoxItem
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.ui.theme.generateLabelColor
-import com.junkfood.seal.util.EXTRACT_AUDIO
+import com.junkfood.seal.util.DownloadUtil
 import com.junkfood.seal.util.Format
 import com.junkfood.seal.util.MERGE_MULTI_AUDIO_STREAM
 import com.junkfood.seal.util.PreferenceUtil.getBoolean
@@ -127,11 +127,12 @@ private data class FormatConfig(
 fun FormatPage(
     modifier: Modifier = Modifier,
     videoInfo: VideoInfo,
+    preferences: DownloadUtil.DownloadPreferences,
     downloader: DownloaderV2 = koinInject(),
     onNavigateBack: () -> Unit = {},
 ) {
     if (videoInfo.formats.isNullOrEmpty()) return
-    val audioOnly = EXTRACT_AUDIO.getBoolean()
+    val audioOnly = preferences.extractAudio
     val mergeAudioStream = MERGE_MULTI_AUDIO_STREAM.getBoolean()
     val subtitleLanguageRegex = SUBTITLE_LANGUAGE.getString()
     val downloadSubtitle = SUBTITLE.getBoolean()
@@ -166,6 +167,7 @@ fun FormatPage(
             downloader.enqueue(
                 TaskFactory.createWithConfigurations(
                     videoInfo = videoInfo,
+                    basePreferences = preferences,
                     formatList = formatList,
                     videoClips = videoClips,
                     splitByChapter = splitByChapter,
@@ -651,6 +653,7 @@ private fun FormatPageImpl(
                             selectedAudioOnlyFormats.clear()
                         }
                         isSuggestedFormatSelected = false
+                        if (audioOnly) selectedVideoAudioFormat = NOT_SELECTED
                         selectedAudioOnlyFormats.add(index)
                     }
                 }

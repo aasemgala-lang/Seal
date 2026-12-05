@@ -101,7 +101,8 @@ import com.junkfood.seal.util.THUMBNAIL
 import com.junkfood.seal.util.ToastUtil
 import com.junkfood.seal.util.UpdateUtil
 import com.junkfood.seal.util.YT_DLP_VERSION
-import com.yausername.youtubedl_android.YoutubeDL
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.junkfood.seal.util.EngineAccess
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -178,15 +179,10 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                         )
                     }
                 item {
-                    var ytdlpVersion by remember {
-                        mutableStateOf(
-                            YoutubeDL.getInstance().version(context.applicationContext)
-                                ?: context.getString(R.string.ytdlp_update)
-                        )
-                    }
+                    val ytdlpVersion by EngineAccess.version.collectAsStateWithLifecycle()
                     PreferenceItem(
                         title = stringResource(id = R.string.ytdlp_update_action),
-                        description = ytdlpVersion,
+                        description = ytdlpVersion.ifBlank { context.getString(R.string.ytdlp_update) },
                         leadingIcon = {
                             if (isUpdating) UpdateProgressIndicator()
                             else {
@@ -204,7 +200,7 @@ fun GeneralDownloadPreferences(onNavigateBack: () -> Unit, navigateToTemplate: (
                                 runCatching {
                                         isUpdating = true
                                         UpdateUtil.updateYtDlp()
-                                        ytdlpVersion = YT_DLP_VERSION.getString()
+
                                     }
                                     .onFailure { th ->
                                         th.printStackTrace()

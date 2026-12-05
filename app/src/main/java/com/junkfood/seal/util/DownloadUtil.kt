@@ -25,7 +25,6 @@ import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.ui.page.settings.network.Cookie
 import com.junkfood.seal.util.FileUtil.getArchiveFile
 import com.junkfood.seal.util.FileUtil.getConfigFile
-import com.junkfood.seal.util.FileUtil.getCookiesFile
 import com.junkfood.seal.util.FileUtil.getExternalTempDir
 import com.junkfood.seal.util.FileUtil.getFileName
 import com.junkfood.seal.util.FileUtil.getSdcardTempDir
@@ -91,7 +90,7 @@ object DownloadUtil {
         playlistURL: String,
         downloadPreferences: DownloadPreferences = DownloadPreferences.createFromPreferences(),
     ): Result<YoutubeDLInfo> =
-        YoutubeDL.runCatching {
+        runCatching {
             ToastUtil.makeToastSuspend(context.getString(R.string.fetching_playlist_info))
             val request = YoutubeDLRequest(playlistURL)
             with(request) {
@@ -100,27 +99,24 @@ object DownloadUtil {
                 addOption("--dump-single-json")
                 addOption("-o", BASENAME)
                 addOption("-R", "1")
-                addOption("--socket-timeout", "5")
+                addOption("--socket-timeout", "20")
                 downloadPreferences.run {
                     if (extractAudio) {
-                        addOption("-x")
+                        addOption("-f", "bestaudio/best")
                     }
-                    applyFormatSorter(this, toFormatSorter())
+                    applyFormatSorter(this, if (extractAudio) toAudioFormatSorter() else toFormatSorter())
                     if (proxy) {
                         enableProxy(proxyUrl)
                     }
                     if (forceIpv4) {
                         addOption("-4")
                     }
-                    if (cookies) {
-                        enableCookies(userAgentString)
-                    }
                     if (restrictFilenames) {
                         addOption("--restrict-filenames")
                     }
                 }
             }
-            execute(request, playlistURL).out.run {
+            executeEngineRequest(request, playlistURL, downloadPreferences).out.run {
                 val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
                 if (playlistInfo.type != "playlist") {
                     jsonFormat.decodeFromString<VideoInfo>(this)
@@ -132,10 +128,11 @@ object DownloadUtil {
     private fun getVideoInfo(
         request: YoutubeDLRequest,
         taskKey: String? = null,
+        preferences: DownloadPreferences,
     ): Result<VideoInfo> =
         request.runCatching {
             val response: YoutubeDLResponse =
-                YoutubeDL.getInstance().execute(request, taskKey, null)
+                executeEngineRequest(request, taskKey, preferences)
             jsonFormat.decodeFromString(response.out)
         }
 
@@ -154,12 +151,9 @@ object DownloadUtil {
                         addOption("--restrict-filenames")
                     }
                     if (extractAudio) {
-                        addOption("-x")
+                        addOption("-f", "bestaudio/best")
                     }
-                    applyFormatSorter(this@with, toFormatSorter())
-                    if (cookies) {
-                        enableCookies(userAgentString)
-                    }
+                    applyFormatSorter(this@with, if (extractAudio) toAudioFormatSorter() else toFormatSorter())
                     if (proxy) {
                         enableProxy(proxyUrl)
                     }
@@ -183,9 +177,9 @@ object DownloadUtil {
                     }
                     addOption("-R", "1")
                     addOption("--no-playlist")
-                    addOption("--socket-timeout", "5")
+                    addOption("--socket-timeout", "20")
                 }
-            return getVideoInfo(request, taskKey)
+            return getVideoInfo(request, taskKey, preferences)
         }
     }
 
@@ -361,12 +355,31 @@ object DownloadUtil {
         }
     }
 
-    private fun YoutubeDLRequest.enableCookies(userAgentString: String): YoutubeDLRequest =
-        this.addOption("--cookies", context.getCookiesFile().absolutePath).apply {
-            if (userAgentString.isNotEmpty()) {
-                addOption("--add-header", "User-Agent:$userAgentString")
+    /** Use a fresh cookie snapshot per request; never reuse stale credentials after logout. */
+    private fun executeEngineRequest(
+        request: YoutubeDLRequest,
+        taskId: String?,
+        preferences: DownloadPreferences,
+        callback: ((Float, Long, String) -> Unit)? = null,
+    ): YoutubeDLResponse = EngineAccess.run {
+        var cookieFile: File? = null
+        try {
+            if (preferences.cookies) {
+                val content = getCookiesContentFromDatabase().getOrNull()
+                if (!content.isNullOrBlank() && content != COOKIE_HEADER) {
+                    cookieFile = File.createTempFile("seal-session-", ".txt", context.cacheDir)
+                    cookieFile.writeText(content)
+                    request.addOption("--cookies", cookieFile.absolutePath)
+                }
+                if (preferences.userAgentString.isNotBlank()) {
+                    request.addOption("--add-header", "User-Agent:${preferences.userAgentString}")
+                }
             }
+            YoutubeDL.getInstance().execute(request, taskId, callback)
+        } finally {
+            cookieFile?.delete()
         }
+    }
 
     private fun YoutubeDLRequest.enableProxy(proxyUrl: String): YoutubeDLRequest =
         this.addOption("--proxy", proxyUrl)
@@ -405,15 +418,18 @@ object DownloadUtil {
                         val secure = getLong(getColumnIndexOrThrow(CookieScheme.SECURE)) == 1L
                         val hostKey = getString(getColumnIndexOrThrow(CookieScheme.HOST))
 
-                        val host = if (hostKey[0] != '.') ".$hostKey" else hostKey
+                        if (hostKey.isBlank() || value.isEmpty()) continue
+                        val unixExpiry = if (expiry <= 0L) 0L else
+                            (expiry / 1_000_000L - 11_644_473_600L).coerceAtLeast(1L)
                         cookieList.add(
                             Cookie(
-                                domain = host,
+                                domain = hostKey,
+                                includeSubdomains = hostKey.startsWith("."),
                                 name = name,
                                 value = value,
                                 path = path,
                                 secure = secure,
-                                expiry = expiry,
+                                expiry = unixExpiry,
                             )
                         )
                     }
@@ -592,7 +608,11 @@ object DownloadUtil {
                     if (mergeAudioStream) {
                         addOption("--audio-multistreams")
                     }
-                } else if (convertAudio) {
+                } else {
+                    addOption("-f", "bestaudio/best")
+                    applyFormatSorter(preferences, toAudioFormatSorter())
+                }
+                if (convertAudio) {
                     when (audioConvertFormat) {
                         CONVERT_MP3 -> {
                             addOption("--audio-format", "mp3")
@@ -602,8 +622,6 @@ object DownloadUtil {
                             addOption("--audio-format", "m4a")
                         }
                     }
-                } else {
-                    applyFormatSorter(preferences, toAudioFormatSorter())
                 }
 
                 if (embedMetadata) {
@@ -688,9 +706,6 @@ object DownloadUtil {
                 .apply {
                     addOption("--no-mtime")
                     //                addOption("-v")
-                    if (cookies) {
-                        enableCookies(userAgentString)
-                    }
                     if (restrictFilenames) {
                         addOption("--restrict-filenames")
                     }
@@ -800,8 +815,7 @@ object DownloadUtil {
                     for (s in request.buildCommand()) Log.d(TAG, s)
                 }
                 .runCatching {
-                    YoutubeDL.getInstance()
-                        .execute(request = this, processId = taskId, callback = progressCallback)
+                    executeEngineRequest(this, taskId, downloadPreferences, progressCallback)
                 }
                 .onFailure { th ->
                     return if (
@@ -911,11 +925,11 @@ object DownloadUtil {
                         if (useDownloadArchive && !imageOnly) useDownloadArchive()
                         if (restrictFilenames) addOption("--restrict-filenames")
                         addOption("--config-locations", FileUtil.writeContentToFile(template.template, configFile).absolutePath)
-                        if (cookies) enableCookies(userAgentString)
+                        if (proxy) enableProxy(proxyUrl)
+                        if (forceIpv4) addOption("-4")
                     }
                 }
-                val response = YoutubeDL.getInstance()
-                    .execute(request = request, processId = taskId, callback = progressCallback)
+                val response = executeEngineRequest(request, taskId, preferences, progressCallback)
                 val paths = if (imageOnly) {
                     val stage = checkNotNull(imageStage)
                     val files = stage.walkTopDown().filter { it.isFile && it.length() > 0 &&
