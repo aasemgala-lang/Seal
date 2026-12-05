@@ -117,6 +117,26 @@ object FileUtil {
                 }
             }
 
+    @Synchronized
+    fun publishImage(source: File, directory: File, privateImage: Boolean): String {
+        check(directory.isDirectory || directory.mkdirs()) { "Cannot create image directory: $directory" }
+        var target = File(directory, source.name)
+        var suffix = 1
+        while (!target.createNewFile()) {
+            target = File(directory, "${source.nameWithoutExtension} (${suffix++}).${source.extension}")
+        }
+        try {
+            source.inputStream().use { input -> target.outputStream().use { input.copyTo(it) } }
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+        if (!privateImage) {
+            MediaScannerConnection.scanFile(context, arrayOf(target.absolutePath), null, null)
+        }
+        return target.absolutePath
+    }
+
     fun scanDownloadDirectoryToMediaLibrary(downloadDir: String) =
         File(downloadDir)
             .walkTopDown()

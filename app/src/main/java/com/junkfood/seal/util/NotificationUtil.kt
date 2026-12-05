@@ -33,6 +33,7 @@ object NotificationUtil {
     private const val PROGRESS_MAX = 100
     private const val PROGRESS_INITIAL = 0
     private const val CHANNEL_ID = "download_notification"
+    private const val COMPLETION_CHANNEL_ID = "download_completed"
     private const val SERVICE_CHANNEL_ID = "download_service"
     private const val NOTIFICATION_GROUP_ID = "seal.download.notification"
     private const val DEFAULT_NOTIFICATION_ID = 100
@@ -64,6 +65,12 @@ object NotificationUtil {
         notificationManager.createNotificationChannelGroup(channelGroup)
         notificationManager.createNotificationChannel(channel)
         notificationManager.createNotificationChannel(serviceChannel)
+        notificationManager.createNotificationChannel(
+            NotificationChannel(COMPLETION_CHANNEL_ID,
+                context.getString(R.string.status_completed), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                group = NOTIFICATION_GROUP_ID
+            }
+        )
     }
 
     fun notifyProgress(
@@ -116,7 +123,7 @@ object NotificationUtil {
         if (!NOTIFICATION.getBoolean()) return
 
         val builder =
-            NotificationCompat.Builder(context, CHANNEL_ID)
+            NotificationCompat.Builder(context, COMPLETION_CHANNEL_ID)
                 .setSmallIcon(R.drawable.ic_stat_seal)
                 .setContentText(text)
                 .setOngoing(false)

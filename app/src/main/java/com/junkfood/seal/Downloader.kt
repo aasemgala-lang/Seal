@@ -211,7 +211,7 @@ object Downloader {
         mutableTaskList[key] = newValue
     }
 
-    fun onTaskEnded(template: CommandTemplate, url: String, response: String? = null) {
+    fun onTaskEnded(template: CommandTemplate, url: String, response: String? = null, scanDirectory: Boolean = true) {
         val key = makeKey(url, template.name)
         NotificationUtil.finishNotification(
             notificationId = key.toNotificationId(),
@@ -226,7 +226,7 @@ object Downloader {
                 }
             this[key] = newValue
         }
-        FileUtil.scanDownloadDirectoryToMediaLibrary(COMMAND_DIRECTORY.getString())
+        if (scanDirectory) FileUtil.scanDownloadDirectoryToMediaLibrary(COMMAND_DIRECTORY.getString())
     }
 
     fun onProcessEnded() = mutableProcessCount.update { it - 1 }

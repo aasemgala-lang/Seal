@@ -194,6 +194,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                 preferences = preferences,
             )
         downloader.enqueue(task)
+        hideDialog()
     }
 
     private fun hideDialog() {
@@ -205,6 +206,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
 
             else -> {}
         }
+        mSheetStateFlow.value = SheetState.InputUrl
     }
 
     private fun showDialog(action: Action.ShowSheet) {

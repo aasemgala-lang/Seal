@@ -4,6 +4,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteDatabase.OPEN_READONLY
 import android.media.MediaCodecList
 import android.os.Build
+import android.os.Environment
 import android.util.Log
 import android.webkit.CookieManager
 import androidx.annotation.CheckResult
@@ -43,6 +44,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.util.Locale
+import java.io.File
+import kotlinx.coroutines.CancellationException
 
 object DownloadUtil {
 
@@ -872,45 +875,73 @@ object DownloadUtil {
             }
         }
 
+    data class CustomCommandResult(val response: YoutubeDLResponse, val paths: List<String>)
+
+    private fun isThumbnailOnly(template: String): Boolean {
+        val options = template.split(Regex("\\s+"))
+        return "--skip-download" in options &&
+            ("--write-thumbnail" in options || "--write-all-thumbnails" in options)
+    }
+
     @CheckResult
-    fun executeCustomCommandTask(
+    suspend fun executeCustomCommandTask(
         urlString: String,
         taskId: String,
         template: CommandTemplate,
         preferences: DownloadPreferences,
         progressCallback: ((Float, Long, String) -> Unit),
-    ): Result<YoutubeDLResponse> {
-        val urlList = urlString.split(Regex("[\n ]")).filter { it.isNotBlank() }
-
-        val request =
-            with(preferences) {
-                YoutubeDLRequest(urlList).apply {
-                    commandDirectory.takeIf { it.isNotEmpty() }?.let { addOption("-P", it) }
-                    addOption("--newline")
-                    if (aria2c) {
-                        enableAria2c()
-                    }
-                    if (useDownloadArchive) {
-                        useDownloadArchive()
-                    }
-                    if (restrictFilenames) {
-                        addOption("--restrict-filenames")
-                    }
-                    addOption(
-                        "--config-locations",
-                        FileUtil.writeContentToFile(template.template, context.getConfigFile())
-                            .absolutePath,
-                    )
-                    if (cookies) {
-                        enableCookies(userAgentString)
+    ): Result<CustomCommandResult> = withContext(Dispatchers.IO) {
+        runCatching {
+            val urlList = urlString.split(Regex("[\\n ]")).filter { it.isNotBlank() }
+            val imageOnly = isThumbnailOnly(template.template)
+            val configFile = File.createTempFile("seal-command-", ".txt", context.cacheDir)
+            var imageStage: File? = null
+            try {
+                if (imageOnly) {
+                    imageStage = File(context.cacheDir, "images-" + configFile.nameWithoutExtension)
+                        .apply { check(mkdirs()) { "Cannot create image staging directory" } }
+                }
+                val request = with(preferences) {
+                    YoutubeDLRequest(urlList).apply {
+                        val directory = imageStage?.absolutePath ?: commandDirectory
+                        directory.takeIf { it.isNotEmpty() }?.let { addOption("-P", it) }
+                        addOption("--newline")
+                        if (aria2c) enableAria2c()
+                        // A thumbnail-only command must not skip images due to video history.
+                        if (useDownloadArchive && !imageOnly) useDownloadArchive()
+                        if (restrictFilenames) addOption("--restrict-filenames")
+                        addOption("--config-locations", FileUtil.writeContentToFile(template.template, configFile).absolutePath)
+                        if (cookies) enableCookies(userAgentString)
                     }
                 }
+                val response = YoutubeDL.getInstance()
+                    .execute(request = request, processId = taskId, callback = progressCallback)
+                val paths = if (imageOnly) {
+                    val stage = checkNotNull(imageStage)
+                    val files = stage.walkTopDown().filter { it.isFile && it.length() > 0 &&
+                        it.extension.lowercase(Locale.ROOT) in setOf("jpg", "jpeg", "png", "webp", "gif", "avif", "bmp", "heic", "heif") }.toList()
+                    check(files.isNotEmpty()) { "No image files were returned by the source" }
+                    val privateImages = preferences.privateDirectory || preferences.privateMode
+                    val destination = if (privateImages) File(App.privateDownloadDir, "Images")
+                        else File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "Seal")
+                    val saved = files.map { FileUtil.publishImage(it, destination, privateImages) }
+                    if (!preferences.privateMode) {
+                        DatabaseUtil.insertInfoAwait(*saved.map { path ->
+                            DownloadedVideoInfo(0, File(path).nameWithoutExtension, "", urlString,
+                                "", path, "Images")
+                        }.toTypedArray())
+                    }
+                    saved
+                } else {
+                    // Non-image commands retain their existing output directory and behavior.
+                    emptyList()
+                }
+                CustomCommandResult(response, paths)
+            } finally {
+                configFile.delete()
+                imageStage?.deleteRecursively()
             }
-
-        return runCatching {
-            YoutubeDL.getInstance()
-                .execute(request = request, processId = taskId, callback = progressCallback)
-        }
+        }.onFailure { if (it is CancellationException) throw it }
     }
 
     suspend fun executeCommandInBackground(
@@ -921,66 +952,36 @@ object DownloadUtil {
         downloadPreferences.run {
             val taskId = Downloader.makeKey(url = url, templateName = template.name)
             val notificationId = taskId.toNotificationId()
-            val urlList = url.split(Regex("[\n ]")).filter { it.isNotBlank() }
-
             ToastUtil.makeToastSuspend(context.getString(R.string.start_execute))
-            val request =
-                YoutubeDLRequest(urlList).apply {
-                    commandDirectory.takeIf { it.isNotEmpty() }?.let { addOption("-P", it) }
-                    addOption("--newline")
-                    if (aria2c) {
-                        enableAria2c()
-                    }
-                    if (useDownloadArchive) {
-                        useDownloadArchive()
-                    }
-                    if (restrictFilenames) {
-                        addOption("--restrict-filenames")
-                    }
-                    addOption(
-                        "--config-locations",
-                        FileUtil.writeContentToFile(template.template, context.getConfigFile())
-                            .absolutePath,
-                    )
-                    if (cookies) {
-                        enableCookies(userAgentString)
-                    }
-                }
-
             onProcessStarted()
-            withContext(Dispatchers.Main) { onTaskStarted(template, url) }
-            runCatching {
-                    val response =
-                        YoutubeDL.getInstance().execute(request = request, processId = taskId) {
-                            progress,
-                            _,
-                            text ->
-                            NotificationUtil.makeNotificationForCustomCommand(
-                                notificationId = notificationId,
-                                taskId = taskId,
-                                progress = progress.toInt(),
-                                templateName = template.name,
-                                taskUrl = url,
-                                text = text,
-                            )
-                            Downloader.updateTaskOutput(
-                                template = template,
-                                url = url,
-                                line = text,
-                                progress = progress,
-                            )
+            try {
+                withContext(Dispatchers.Main) { onTaskStarted(template, url) }
+                executeCustomCommandTask(url, taskId, template, downloadPreferences) { progress, _, text ->
+                    NotificationUtil.makeNotificationForCustomCommand(
+                        notificationId = notificationId, taskId = taskId,
+                        progress = progress.toInt(), templateName = template.name, taskUrl = url, text = text,
+                    )
+                    Downloader.updateTaskOutput(template, url, text, progress)
+                }.onSuccess { result ->
+                    onTaskEnded(template, url, result.response.out + "\n" + result.response.err,
+                        scanDirectory = !isThumbnailOnly(template.template) && !privateMode && !privateDirectory)
+                    val path = result.paths.firstOrNull()
+                    if (path != null) {
+                        val intent = FileUtil.createIntentForOpeningFile(path)?.let {
+                            android.app.PendingIntent.getActivity(context, notificationId, it,
+                                android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
                         }
-                    onTaskEnded(template, url, response.out + "\n" + response.err)
-                }
-                .onFailure {
-                    it.printStackTrace()
-                    if (it is YoutubeDL.CanceledException) return@onFailure
-                    it.message.run {
-                        if (isNullOrEmpty()) onTaskEnded(template, url)
-                        else onTaskError(this, template, url)
+                        NotificationUtil.finishNotification(notificationId, template.name,
+                            context.getString(R.string.download_finish_notification), intent)
                     }
+                    ToastUtil.makeToastSuspend(context.getString(R.string.status_completed))
+                }.onFailure {
+                    if (it is YoutubeDL.CanceledException) Downloader.onProcessCanceled(taskId)
+                    else onTaskError(it.stackTraceToString(), template, url)
                 }
-            onProcessEnded()
+            } finally {
+                onProcessEnded()
+            }
         }
     }
 

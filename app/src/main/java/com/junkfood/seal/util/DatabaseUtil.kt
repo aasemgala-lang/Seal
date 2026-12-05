@@ -25,6 +25,10 @@ object DatabaseUtil {
         }
     }
 
+    suspend fun insertInfoAwait(vararg infoList: DownloadedVideoInfo) {
+        infoList.forEach { dao.insertInfoDistinctByPath(it) }
+    }
+
     init {
         applicationScope.launch {
             getTemplateFlow().collect {
