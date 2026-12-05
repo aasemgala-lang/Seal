@@ -10,7 +10,6 @@ jobs:
         with:
           java-version: '21'
           distribution: temurin
-      - uses: android-actions/setup-android@v3
       - uses: gradle/actions/setup-gradle@v4
       - run: bash ./gradlew assembleGenericDebug
       - uses: actions/upload-artifact@v4
