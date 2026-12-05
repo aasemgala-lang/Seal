@@ -117,6 +117,10 @@ import com.junkfood.seal.ui.svg.DynamicColorImageVectors
 import com.junkfood.seal.ui.svg.drawablevectors.download
 import com.junkfood.seal.ui.theme.SealTheme
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.MediaFileType
+import com.junkfood.seal.util.CONVERT_MP3
+import com.junkfood.seal.ui.component.VideoFilterChip
+import com.junkfood.seal.ui.component.label
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.getErrorReport
 import com.junkfood.seal.util.makeToast
@@ -170,6 +174,28 @@ enum class Filter {
             }
         }
     }
+}
+
+// Completed tasks use the actual output path. For pending tasks, use known request intent.
+private fun Task.mediaType(state: Task.State): MediaFileType {
+    val path = (state.downloadState as? Completed)?.filePath
+    if (!path.isNullOrBlank()) return MediaFileType.fromPath(path)
+    val command = type as? Task.TypeInfo.CustomCommand
+    if (command != null) {
+        val flags = command.template.template.split(Regex("\\s+"))
+        return if ("--skip-download" in flags &&
+            ("--write-thumbnail" in flags || "--write-all-thumbnails" in flags)) {
+            MediaFileType.Images
+        } else MediaFileType.Other
+    }
+    if (preferences.extractAudio) {
+        return if (preferences.convertAudio && preferences.audioConvertFormat == CONVERT_MP3)
+            MediaFileType.Mp3 else MediaFileType.Audio
+    }
+    if (state.viewState.videoFormats.isNullOrEmpty() && !state.viewState.audioOnlyFormats.isNullOrEmpty()) {
+        return MediaFileType.Audio
+    }
+    return MediaFileType.Video
 }
 
 sealed interface UiAction {
@@ -322,10 +348,14 @@ fun DownloadPageImplV2(
     onActionPost: (Task, UiAction) -> Unit,
 ) {
     var activeFilter by remember { mutableStateOf(Filter.All) }
-    val filteredMap by
-        remember(activeFilter) {
-            derivedStateOf { taskDownloadStateMap.filter { activeFilter.predict(it.toPair()) } }
+    var mediaFilter by rememberSaveable { mutableStateOf(MediaFileType.All) }
+    val filteredMap by remember(taskDownloadStateMap, activeFilter, mediaFilter) {
+        derivedStateOf {
+            taskDownloadStateMap.filter { (task, state) ->
+                activeFilter.predict(task to state) && mediaFilter.matches(task.mediaType(state))
+            }
         }
+    }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
@@ -344,7 +374,7 @@ fun DownloadPageImplV2(
 
     LaunchedEffect(selectedTask, taskDownloadStateMap.size) {
         if (!taskDownloadStateMap.contains(selectedTask)) {
-            selectedTask == null
+            selectedTask = null
         }
     }
 
@@ -419,6 +449,18 @@ fun DownloadPageImplV2(
                             }
                         }
                     }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp),
+                    ) {
+                        MediaFileType.entries.forEach { filter ->
+                            VideoFilterChip(
+                                selected = mediaFilter == filter,
+                                onClick = { mediaFilter = filter },
+                                label = filter.label(),
+                            )
+                        }
+                    }
                     Spacer(Modifier.height(8.dp))
                     if (headerOffset <= 0.1f && spacerHeight > 0f) {
                         HorizontalDivider(thickness = Dp.Hairline)
@@ -436,14 +478,9 @@ fun DownloadPageImplV2(
                 ) {
                     if (filteredMap.isNotEmpty()) {
                         item(span = { GridItemSpan(maxLineSpan) }) {
-                            val videoCount =
-                                filteredMap.count {
-                                    !it.value.viewState.videoFormats.isNullOrEmpty()
-                                }
                             SubHeader(
                                 modifier = Modifier,
-                                videoCount = videoCount,
-                                audioCount = filteredMap.size - videoCount,
+                                itemCount = filteredMap.size,
                                 isGridView = isGridView,
                                 onToggleView = { isGridView = !isGridView },
                                 onShowMenu = { context.makeToast("Not implemented yet!") },
@@ -451,6 +488,11 @@ fun DownloadPageImplV2(
                         }
                     }
 
+                    if (filteredMap.isEmpty() && taskDownloadStateMap.isNotEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Text(stringResource(R.string.media_filter_empty), Modifier.padding(vertical = 24.dp))
+                        }
+                    }
                     if (isGridView) {
                         items(
                             items =
@@ -461,6 +503,8 @@ fun DownloadPageImplV2(
                                 VideoCardV2(
                                     modifier = Modifier.padding(bottom = 20.dp).padding(),
                                     viewState = this,
+                                    filePath = (state.downloadState as? Completed)?.filePath,
+                                    mediaType = task.mediaType(state),
                                     actionButton = {
                                         ActionButton(
                                             modifier = Modifier,
@@ -489,6 +533,8 @@ fun DownloadPageImplV2(
                             VideoListItem(
                                 modifier = Modifier.padding(bottom = 16.dp),
                                 viewState = state.viewState,
+                                filePath = (state.downloadState as? Completed)?.filePath,
+                                mediaType = task.mediaType(state),
                                 stateIndicator = {
                                     ListItemStateText(
                                         modifier = Modifier.padding(top = 3.dp),
@@ -502,7 +548,7 @@ fun DownloadPageImplV2(
                 }
             }
         }
-        if (filteredMap.isEmpty()) {
+        if (taskDownloadStateMap.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize()) {
                 DownloadQueuePlaceholder(
                     modifier =
@@ -664,23 +710,12 @@ fun SubHeader(
         MaterialTheme.colorScheme.run {
             if (LocalDarkTheme.current.isDarkTheme()) surfaceContainer else surfaceContainerLowest
         },
-    videoCount: Int = 0,
-    audioCount: Int = 0,
+    itemCount: Int = 0,
     isGridView: Boolean = true,
     onToggleView: () -> Unit,
     onShowMenu: () -> Unit,
 ) {
-    val text = buildString {
-        if (videoCount > 0) {
-            append(pluralStringResource(R.plurals.video_count, videoCount).format(videoCount))
-            if (audioCount > 0) {
-                append(", ")
-            }
-        }
-        if (audioCount > 0) {
-            append(pluralStringResource(R.plurals.audio_count, audioCount).format(audioCount))
-        }
-    }
+    val text = pluralStringResource(R.plurals.item_count, itemCount, itemCount)
 
     Row(
         modifier = modifier.padding(top = 12.dp, bottom = 12.dp),

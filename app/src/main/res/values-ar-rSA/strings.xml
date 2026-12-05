@@ -50,4 +50,7 @@
     <string name="custom_command_template">قالب الأوامر</string>
     <string name="edit">تعديل</string>
     <string name="credits_desc">الاعتمادات والبرمجيات الحرة</string>
+    <string name="media_filter_images">الصور</string>
+    <string name="media_filter_other">أخرى</string>
+    <string name="media_filter_empty">لا توجد تحميلات مطابقة</string>
 </resources>

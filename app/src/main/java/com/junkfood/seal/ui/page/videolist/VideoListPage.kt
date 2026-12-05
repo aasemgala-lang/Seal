@@ -55,9 +55,7 @@ import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
@@ -99,7 +98,8 @@ import com.junkfood.seal.ui.component.SealSearchBar
 import com.junkfood.seal.ui.component.VideoFilterChip
 import com.junkfood.seal.ui.svg.DynamicColorImageVectors
 import com.junkfood.seal.ui.svg.drawablevectors.videoSteaming
-import com.junkfood.seal.util.AUDIO_REGEX
+import com.junkfood.seal.util.MediaFileType
+import com.junkfood.seal.ui.component.label
 import com.junkfood.seal.util.FileUtil
 import com.junkfood.seal.util.ToastUtil
 import com.junkfood.seal.util.toFileSizeText
@@ -109,20 +109,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.koin.androidx.compose.koinViewModel
 
-fun DownloadedVideoInfo.filterByType(
-    videoFilter: Boolean = false,
-    audioFilter: Boolean = true,
-): Boolean {
-    return if (!(videoFilter || audioFilter)) true
-    else if (audioFilter) this.videoPath.contains(Regex(AUDIO_REGEX))
-    else !this.videoPath.contains(Regex(AUDIO_REGEX))
-}
-
 fun DownloadedVideoInfo.filterSort(
     viewState: VideoListViewModel.VideoListViewState,
     filterSet: Set<String>,
 ): Boolean {
-    return filterByType(videoFilter = viewState.videoFilter, audioFilter = viewState.audioFilter) &&
+    return viewState.mediaFilter.matches(MediaFileType.fromPath(videoPath)) &&
         filterByExtractor(filterSet.elementAtOrNull(viewState.activeFilterIndex))
 }
 
@@ -176,17 +167,13 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
     fun FilterChips(modifier: Modifier = Modifier) {
         Row(modifier.horizontalScroll(rememberScrollState()).selectableGroup()) {
             Row(modifier = Modifier.padding(horizontal = 8.dp)) {
-                VideoFilterChip(
-                    selected = viewState.audioFilter,
-                    onClick = { viewModel.clickAudioFilter() },
-                    label = stringResource(id = R.string.audio),
-                )
-
-                VideoFilterChip(
-                    selected = viewState.videoFilter,
-                    onClick = { viewModel.clickVideoFilter() },
-                    label = stringResource(id = R.string.video),
-                )
+                MediaFileType.entries.forEach { filter ->
+                    VideoFilterChip(
+                        selected = viewState.mediaFilter == filter,
+                        onClick = { viewModel.selectMediaFilter(filter) },
+                        label = filter.label(),
+                    )
+                }
                 if (filterSet.size > 1) {
                     VerticalDivider(
                         modifier =
@@ -208,7 +195,7 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
         }
     }
 
-    val selectedItemIds = remember(videoList, viewState) { mutableStateListOf<Int>() }
+    val selectedItemIds = remember(videoList, viewState, filterSet) { mutableStateListOf<Int>() }
 
     LaunchedEffect(isSelectEnabled) {
         if (!isSelectEnabled) {
@@ -217,51 +204,13 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
         }
     }
 
-    val selectedVideoCount =
-        remember(selectedItemIds.size) {
-            mutableIntStateOf(
-                videoList.count { info ->
-                    selectedItemIds.contains(info.id) &&
-                        info.filterByType(videoFilter = true, audioFilter = false)
-                }
-            )
-        }
-    val selectedAudioCount =
-        remember(selectedItemIds.size) {
-            mutableIntStateOf(
-                videoList.count { info ->
-                    selectedItemIds.contains(info.id) &&
-                        info.filterByType(videoFilter = false, audioFilter = true)
-                }
-            )
-        }
-
-    val selectedFileSizeSum by
-        remember(selectedItemIds.size) {
-            derivedStateOf {
-                selectedItemIds.fold(0L) { acc: Long, id: Int ->
-                    acc + fileSizeMap.getOrElse(id) { 0L }
-                }
-            }
-        }
-
-    val visibleItemCount =
-        remember(videoList, viewState) {
-            mutableIntStateOf(videoList.count { it.filterSort(viewState, filterSet) })
-        }
-
-    val checkBoxState by
-        remember(selectedItemIds, visibleItemCount) {
-            derivedStateOf {
-                if (selectedItemIds.isEmpty()) ToggleableState.Off
-                else if (
-                    selectedItemIds.size == visibleItemCount.intValue &&
-                        selectedItemIds.isNotEmpty()
-                )
-                    ToggleableState.On
-                else ToggleableState.Indeterminate
-            }
-        }
+    val selectedFileSizeSum = selectedItemIds.sumOf { fileSizeMap[it] ?: 0L }
+    val visibleItemCount = videoList.count { it.filterSort(viewState, filterSet) }
+    val checkBoxState = when {
+        selectedItemIds.isEmpty() -> ToggleableState.Off
+        selectedItemIds.size == visibleItemCount -> ToggleableState.On
+        else -> ToggleableState.Indeterminate
+    }
 
     var showRemoveDialog by remember { mutableStateOf(false) }
     var showBottomSheet by remember { mutableStateOf(false) }
@@ -324,7 +273,7 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                                 expanded = expanded,
                                 onDismissRequest = { expanded = false },
                             ) {
-                                if (visibleItemCount.intValue > 0) {
+                                if (visibleItemCount > 0) {
                                     DropdownMenuItem(
                                         leadingIcon = {
                                             Icon(
@@ -395,8 +344,7 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                     Text(
                         modifier = Modifier.weight(1f),
                         text =
-                            stringResource(R.string.multiselect_item_count)
-                                .format(selectedVideoCount.intValue, selectedAudioCount.intValue),
+                            pluralStringResource(R.plurals.item_count, selectedItemIds.size, selectedItemIds.size),
                         style = MaterialTheme.typography.labelLarge,
                     )
                     IconButton(
@@ -463,9 +411,12 @@ fun VideoListPage(viewModel: VideoListViewModel = koinViewModel(), onNavigateBac
                     }
                 }
             }
+            if (fullVideoList.isNotEmpty() && visibleItemCount == 0) {
+                item { Text(stringResource(R.string.media_filter_empty), Modifier.padding(24.dp)) }
+            }
             for (info in videoList) {
 
-                item(key = info.id, contentType = { info.videoPath.contains(AUDIO_REGEX) }) {
+                item(key = info.id, contentType = MediaFileType.fromPath(info.videoPath)) {
                     with(info) {
                         AnimatedVisibility(
                             modifier = Modifier,

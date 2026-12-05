@@ -40,8 +40,7 @@ import androidx.compose.ui.unit.dp
 import com.junkfood.seal.R
 import com.junkfood.seal.ui.common.AsyncImageImpl
 import com.junkfood.seal.util.toFileSizeText
-
-private const val AUDIO_REGEX = "\\.(mp3|aac|opus|m4a|flac|wav)"
+import com.junkfood.seal.util.MediaFileType
 
 @Composable
 @Preview
@@ -74,7 +73,8 @@ fun MediaListItem(
     onLongClick: () -> Unit = {},
     onShowContextMenu: () -> Unit = {},
 ) {
-    val isAudio = videoPath.contains(Regex(AUDIO_REGEX))
+    val mediaType = MediaFileType.fromPath(videoPath)
+    val isAudio = mediaType == MediaFileType.Audio || mediaType == MediaFileType.Mp3
     val haptic = LocalHapticFeedback.current
     val context = LocalContext.current
     val isFileAvailable = videoFileSize != 0L
@@ -109,7 +109,13 @@ fun MediaListItem(
                     onCheckedChange = null,
                 )
             }
-            MediaImage(modifier = Modifier, imageModel = thumbnailUrl, isAudio = isAudio)
+            LocalMediaPreview(
+                modifier = Modifier.height(90.dp).aspectRatio(if (isAudio) 1f else 16f / 9f)
+                    .clip(MaterialTheme.shapes.extraSmall),
+                filePath = videoPath,
+                fallbackModel = thumbnailUrl,
+                type = mediaType,
+            )
             Column(
                 modifier = Modifier.padding(horizontal = 12.dp).fillMaxWidth(),
                 verticalArrangement = Arrangement.Top,

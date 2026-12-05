@@ -53,7 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -69,7 +69,8 @@ import com.junkfood.seal.download.Task.DownloadState.Idle
 import com.junkfood.seal.download.Task.DownloadState.ReadyWithInfo
 import com.junkfood.seal.download.Task.DownloadState.Running
 import com.junkfood.seal.download.Task.RestartableAction
-import com.junkfood.seal.ui.common.AsyncImageImpl
+import com.junkfood.seal.ui.component.LocalMediaPreview
+import com.junkfood.seal.util.MediaFileType
 import com.junkfood.seal.ui.common.LocalDarkTheme
 import com.junkfood.seal.ui.common.LocalFixedColorRoles
 import com.junkfood.seal.ui.common.motion.materialSharedAxisY
@@ -92,6 +93,8 @@ private val LabelContainerColor: Color = Color.Black.copy(alpha = 0.68f)
 fun VideoCardV2(
     modifier: Modifier = Modifier,
     viewState: Task.ViewState,
+    filePath: String? = null,
+    mediaType: MediaFileType = MediaFileType.Other,
     stateIndicator: @Composable (BoxScope.() -> Unit)? = null,
     actionButton: @Composable (BoxScope.() -> Unit)? = null,
     onButtonClick: () -> Unit,
@@ -100,6 +103,8 @@ fun VideoCardV2(
         VideoCardV2(
             modifier = modifier,
             thumbnailModel = thumbnailUrl,
+            filePath = filePath,
+            mediaType = mediaType,
             title = title,
             uploader = uploader,
             duration = duration,
@@ -115,6 +120,8 @@ fun VideoCardV2(
 fun VideoListItem(
     modifier: Modifier = Modifier,
     viewState: Task.ViewState,
+    filePath: String? = null,
+    mediaType: MediaFileType = MediaFileType.Other,
     stateIndicator: @Composable (() -> Unit)? = null,
     onButtonClick: () -> Unit,
 ) {
@@ -122,6 +129,8 @@ fun VideoListItem(
         VideoListItem(
             modifier = modifier,
             thumbnailModel = thumbnailUrl,
+            filePath = filePath,
+            mediaType = mediaType,
             title = title,
             uploader = uploader,
             duration = duration,
@@ -136,6 +145,8 @@ fun VideoListItem(
 fun VideoListItem(
     modifier: Modifier = Modifier,
     thumbnailModel: Any? = null,
+    filePath: String? = null,
+    mediaType: MediaFileType = MediaFileType.Other,
     title: String = "",
     uploader: String = "",
     duration: Int = 0,
@@ -145,7 +156,7 @@ fun VideoListItem(
 ) {
     Row(modifier = modifier.height(IntrinsicSize.Min), verticalAlignment = Alignment.Top) {
         Box(modifier = Modifier) {
-            ListItemImage(modifier = Modifier, thumbnailModel = thumbnailModel)
+            ListItemImage(modifier = Modifier, thumbnailModel = thumbnailModel, filePath = filePath, mediaType = mediaType)
             VideoInfoLabel(
                 modifier = Modifier.align(Alignment.BottomEnd),
                 duration = duration,
@@ -223,6 +234,8 @@ private fun VideoListItemPreview() {
 fun VideoCardV2(
     modifier: Modifier = Modifier,
     thumbnailModel: Any? = null,
+    filePath: String? = null,
+    mediaType: MediaFileType = MediaFileType.Other,
     title: String = "",
     uploader: String = "",
     duration: Int = 0,
@@ -240,25 +253,38 @@ fun VideoCardV2(
         modifier = modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(containerColor = containerColor),
     ) {
-        Column {
-            Box(Modifier.fillMaxWidth()) {
-                CardImage(modifier = Modifier, thumbnailModel = thumbnailModel)
-                Box(Modifier.align(Alignment.TopStart)) { stateIndicator?.invoke(this) }
-                Box(Modifier.align(Alignment.Center)) { actionButton?.invoke(this) }
-                VideoInfoLabel(
-                    modifier = Modifier.align(Alignment.BottomEnd),
-                    duration = duration,
-                    fileSizeApprox = fileSizeApprox,
-                )
-            }
-            Row(modifier = Modifier.fillMaxWidth()) {
-                TitleText(modifier = Modifier.weight(1f), title = title, uploader = uploader)
-                IconButton(onButtonClick, modifier = Modifier.align(Alignment.CenterVertically)) {
-                    Icon(
-                        imageVector = Icons.Outlined.MoreVert,
-                        contentDescription = stringResource(R.string.show_more_actions),
-                        modifier = Modifier.size(20.dp),
+        Box(Modifier.fillMaxWidth()) {
+            // Fill the entire card, including the text area, with the actual media preview.
+            LocalMediaPreview(
+                modifier = Modifier.matchParentSize(),
+                filePath = filePath,
+                fallbackModel = thumbnailModel,
+                type = mediaType,
+            )
+            Column {
+                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+                    Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.14f)))
+                    Box(Modifier.align(Alignment.TopStart)) { stateIndicator?.invoke(this) }
+                    Box(Modifier.align(Alignment.Center)) { actionButton?.invoke(this) }
+                    VideoInfoLabel(
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                        duration = duration,
+                        fileSizeApprox = fileSizeApprox,
                     )
+                }
+                Row(modifier = Modifier.fillMaxWidth().background(
+                    Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.76f), Color.Black.copy(alpha = 0.90f)))
+                )) {
+                    TitleText(modifier = Modifier.weight(1f), title = title, uploader = uploader,
+                        titleColor = Color.White, uploaderColor = Color.White.copy(alpha = 0.85f))
+                    IconButton(onButtonClick, modifier = Modifier.align(Alignment.CenterVertically)) {
+                        Icon(
+                            imageVector = Icons.Outlined.MoreVert,
+                            contentDescription = stringResource(R.string.show_more_actions),
+                            modifier = Modifier.size(20.dp),
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
         }
@@ -284,52 +310,19 @@ fun VideoCardV2Preview() {
 }
 
 @Composable
-private fun CardImage(modifier: Modifier = Modifier, thumbnailModel: Any? = null) {
-    if (thumbnailModel != null) {
-        AsyncImageImpl(
-            modifier =
-                modifier
-                    .padding()
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
-            model = thumbnailModel,
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-        )
-    } else {
-        Surface(
-            modifier =
-                modifier
-                    .padding()
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true),
-            color = MaterialTheme.colorScheme.surfaceContainerHighest,
-        ) {}
-    }
-}
-
-@Composable
-private fun ListItemImage(modifier: Modifier = Modifier, thumbnailModel: Any? = null) {
-    if (thumbnailModel != null) {
-        AsyncImageImpl(
-            model = thumbnailModel,
-            modifier =
-                Modifier.width(160.dp)
-                    .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-                    .clip(MaterialTheme.shapes.extraSmall),
-            contentScale = ContentScale.Crop,
-            contentDescription = null,
-        )
-    } else {
-        Box(
-            modifier =
-                modifier
-                    .width(160.dp)
-                    .aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
-                    .clip(MaterialTheme.shapes.extraSmall)
-                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-        ) {}
-    }
+private fun ListItemImage(
+    modifier: Modifier = Modifier,
+    thumbnailModel: Any? = null,
+    filePath: String? = null,
+    mediaType: MediaFileType = MediaFileType.Other,
+) {
+    LocalMediaPreview(
+        modifier = modifier.width(160.dp).aspectRatio(16f / 9f, matchHeightConstraintsFirst = true)
+            .clip(MaterialTheme.shapes.extraSmall),
+        filePath = filePath,
+        fallbackModel = thumbnailModel,
+        type = mediaType,
+    )
 }
 
 @Composable
@@ -338,6 +331,8 @@ private fun TitleText(
     title: String,
     uploader: String,
     contentPadding: PaddingValues = PaddingValues(12.dp),
+    titleColor: Color = MaterialTheme.colorScheme.onSurface,
+    uploaderColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
     Column(
         modifier = modifier.padding(contentPadding),
@@ -346,6 +341,7 @@ private fun TitleText(
     ) {
         Text(
             text = title,
+            color = titleColor,
             style = MaterialTheme.typography.titleSmall,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
@@ -354,7 +350,7 @@ private fun TitleText(
             modifier = Modifier.padding(top = 3.dp),
             text = uploader,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = uploaderColor,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

@@ -10,6 +10,7 @@ import com.junkfood.seal.database.backup.BackupUtil
 import com.junkfood.seal.database.backup.BackupUtil.decodeToBackup
 import com.junkfood.seal.database.objects.DownloadedVideoInfo
 import com.junkfood.seal.util.DatabaseUtil
+import com.junkfood.seal.util.MediaFileType
 import com.junkfood.seal.util.FileUtil.getFileSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -34,7 +35,7 @@ class VideoListViewModel : ViewModel() {
     private val _mediaInfoFlow = DatabaseUtil.getDownloadHistoryFlow()
 
     val videoListFlow: Flow<List<DownloadedVideoInfo>> =
-        _mediaInfoFlow.map { it.reversed().sortedBy { info -> info.filterByType() } }
+        _mediaInfoFlow.map { it.reversed() }
 
     val searchedVideoListFlow =
         videoListFlow.combine(stateFlow) { list, state ->
@@ -62,16 +63,8 @@ class VideoListViewModel : ViewModel() {
             list.associate { it.id to it.videoPath.getFileSize() }
         }
 
-    fun clickVideoFilter() {
-        if (mutableStateFlow.value.videoFilter)
-            mutableStateFlow.update { it.copy(videoFilter = false) }
-        else mutableStateFlow.update { it.copy(videoFilter = true, audioFilter = false) }
-    }
-
-    fun clickAudioFilter() {
-        if (mutableStateFlow.value.audioFilter)
-            mutableStateFlow.update { it.copy(audioFilter = false) }
-        else mutableStateFlow.update { it.copy(audioFilter = true, videoFilter = false) }
+    fun selectMediaFilter(filter: MediaFileType) {
+        mutableStateFlow.update { it.copy(mediaFilter = filter) }
     }
 
     fun clickExtractorFilter(index: Int) {
@@ -140,8 +133,7 @@ class VideoListViewModel : ViewModel() {
 
     data class VideoListViewState(
         val activeFilterIndex: Int = -1,
-        val videoFilter: Boolean = false,
-        val audioFilter: Boolean = false,
+        val mediaFilter: MediaFileType = MediaFileType.All,
         val isSearching: Boolean = false,
         val searchText: String = "",
     )

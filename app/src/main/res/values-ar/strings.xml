@@ -451,4 +451,7 @@
     <string name="issue_tracker">متتبع المشكلة</string>
     <string name="issue_tracker_hint">هل واجهت خطًأ؟ قبل الإبلاغ عن مشكلة جديدة، يرجى البحث في أداة تتبع المشاكل لدينا. لقد عولجت العديد من المشاكل الشائعة وتوثيقها بالفعل هناك.</string>
     <string name="media_info">معلومات الوسائط</string>
+    <string name="media_filter_images">الصور</string>
+    <string name="media_filter_other">أخرى</string>
+    <string name="media_filter_empty">لا توجد تحميلات مطابقة</string>
 </resources>
