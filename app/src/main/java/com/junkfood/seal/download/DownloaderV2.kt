@@ -317,6 +317,8 @@ class DownloaderV2Impl(private val appContext: Context) : DownloaderV2, KoinComp
             .launch(Dispatchers.IO, start = CoroutineStart.LAZY) {
                 DownloadUtil.downloadVideo(
                         videoInfo = info,
+                        playlistUrl = if (type is TypeInfo.Playlist) url else "",
+                        playlistItem = (type as? TypeInfo.Playlist)?.index ?: 0,
                         taskId = id,
                         downloadPreferences = preferences,
                         progressCallback = { progressPercentage, _, text ->

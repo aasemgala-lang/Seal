@@ -42,6 +42,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.decodeFromJsonElement
 import java.util.Locale
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -96,6 +101,7 @@ object DownloadUtil {
             with(request) {
                 //            addOption("--compat-options", "no-youtube-unavailable-videos")
                 addOption("--flat-playlist")
+                addOption("--yes-playlist")
                 addOption("--dump-single-json")
                 addOption("-o", BASENAME)
                 addOption("-R", "1")
@@ -117,10 +123,19 @@ object DownloadUtil {
                 }
             }
             executeEngineRequest(request, playlistURL, downloadPreferences).out.run {
-                val playlistInfo = jsonFormat.decodeFromString<PlaylistResult>(this)
-                if (playlistInfo.type != "playlist") {
+                val root = jsonFormat.parseToJsonElement(this) as? JsonObject
+                val entries = root?.get("entries") as? JsonArray
+                if (root != null && entries != null) {
+                    val normalized = JsonObject(root.toMutableMap().apply {
+                        put("entries", JsonArray(entries.map { entry ->
+                            if (entry == JsonNull) JsonObject(mapOf("unavailable" to JsonPrimitive(true)))
+                            else entry
+                        }))
+                    })
+                    jsonFormat.decodeFromJsonElement<PlaylistResult>(normalized)
+                } else {
                     jsonFormat.decodeFromString<VideoInfo>(this)
-                } else playlistInfo
+                }
             }
         }
 
@@ -170,13 +185,14 @@ object DownloadUtil {
                         }
                     }
                     if (playlistIndex != null) {
+                        addOption("--yes-playlist")
                         addOption("--playlist-items", playlistIndex)
                         addOption("--dump-json")
                     } else {
+                        addOption("--no-playlist")
                         addOption("--dump-single-json")
                     }
                     addOption("-R", "1")
-                    addOption("--no-playlist")
                     addOption("--socket-timeout", "20")
                 }
             return getVideoInfo(request, taskKey, preferences)
@@ -736,7 +752,8 @@ object DownloadUtil {
                         addOption("-r", "${maxDownloadRate}K")
                     }
 
-                    if (playlistItem != 0 && downloadPlaylist) {
+                    if (playlistItem > 0) {
+                        addOption("--yes-playlist")
                         addOption("--playlist-items", playlistItem)
                         if (subdirectoryPlaylistTitle && !videoInfo.playlist.isNullOrEmpty()) {
                             outputBuilder.append(PLAYLIST_TITLE_SUBDIRECTORY_PREFIX)

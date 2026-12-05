@@ -24,7 +24,11 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
     sealed interface SelectionState {
         data object Idle : SelectionState
 
-        data class PlaylistSelection(val result: PlaylistResult) : SelectionState
+        data class PlaylistSelection(
+            val result: PlaylistResult,
+            val sourceUrl: String,
+            val preferences: DownloadUtil.DownloadPreferences,
+        ) : SelectionState
 
         data class FormatSelection(
             val info: VideoInfo,
@@ -129,7 +133,7 @@ class DownloadDialogViewModel(private val downloader: DownloaderV2) : ViewModel(
                             when (info) {
                                 is PlaylistResult -> {
                                     mSelectionStateFlow.update {
-                                        SelectionState.PlaylistSelection(result = info)
+                                        SelectionState.PlaylistSelection(result = info, sourceUrl = url, preferences = preferences)
                                     }
                                 }
 

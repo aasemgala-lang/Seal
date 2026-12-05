@@ -453,4 +453,10 @@
     <string name="media_filter_images">Images</string>
     <string name="media_filter_other">Other</string>
     <string name="media_filter_empty">No matching downloads</string>
+    <string name="carousel_select_items">Select post items</string>
+    <string name="carousel_video_audio">Video / Audio</string>
+    <string name="carousel_save_thumbnails">Save selected thumbnails</string>
+    <string name="carousel_preview_limit">Only items exposed by the downloader are shown. Thumbnails may differ from original images. Some photo-only slides cannot be listed.</string>
+    <string name="carousel_item_unavailable">Item %1$d is unavailable</string>
+    <string name="carousel_slide_hint">The shared link requests slide %1$d. Match the preview manually; list positions can differ.</string>
 </resources>

@@ -90,7 +90,9 @@ object TaskFactory {
         preferences: DownloadPreferences,
     ): List<TaskWithState> {
         checkNotNull(playlistResult.entries)
-        val indexEntryMap = indexList.associateWith { index -> playlistResult.entries[index - 1] }
+        val indexEntryMap = indexList.distinct().sorted()
+            .filter { index -> playlistResult.entries.getOrNull(index - 1)?.unavailable == false }
+            .associateWith { index -> playlistResult.entries[index - 1] }
 
         val taskList =
             indexEntryMap.map { (index, entry) ->
@@ -100,7 +102,7 @@ object TaskFactory {
                         title = entry.title ?: "${playlistResult.title} - $index",
                         duration = entry.duration?.roundToInt() ?: 0,
                         uploader = entry.uploader ?: entry.channel ?: playlistResult.channel ?: "",
-                        thumbnailUrl = (entry.thumbnails?.lastOrNull()?.url) ?: "",
+                        thumbnailUrl = entry.thumbnails?.lastOrNull()?.url ?: entry.thumbnail ?: "",
                     )
                 val task = Task(url = playlistUrl, preferences = preferences, type = Task.TypeInfo.Playlist(index))
                 val state =

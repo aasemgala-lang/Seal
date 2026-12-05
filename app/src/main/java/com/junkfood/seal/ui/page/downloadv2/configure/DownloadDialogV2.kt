@@ -1,5 +1,6 @@
 package com.junkfood.seal.ui.page.downloadv2.configure
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -620,6 +621,18 @@ private fun ConfigurePage(
                         }
                     }
                 }
+            }
+        }
+        val source = remember(url) { runCatching { Uri.parse(url) }.getOrNull() }
+        val host = source?.host.orEmpty().lowercase()
+        val firstPath = source?.pathSegments?.firstOrNull()
+        if ((host == "instagram.com" || host.endsWith(".instagram.com")) &&
+            firstPath in listOf("p", "reel", "reels", "tv")) {
+            FilledTonalButton(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                onClick = { onActionPost(Action.FetchPlaylist(url, preferences)) },
+            ) {
+                Text(stringResource(R.string.carousel_select_items))
             }
         }
         var expanded by remember { mutableStateOf(false) }

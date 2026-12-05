@@ -19,6 +19,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.PlaylistAdd
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,7 +55,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.junkfood.seal.R
+import com.junkfood.seal.database.objects.CommandTemplate
 import com.junkfood.seal.download.DownloaderV2
+import com.junkfood.seal.download.Task
 import com.junkfood.seal.download.TaskFactory
 import com.junkfood.seal.ui.common.HapticFeedback.slightHapticFeedback
 import com.junkfood.seal.ui.component.PlaylistItem
@@ -71,6 +74,7 @@ import com.junkfood.seal.util.AUDIO_QUALITY
 import com.junkfood.seal.util.DownloadType.Audio
 import com.junkfood.seal.util.DownloadType.Video
 import com.junkfood.seal.util.DownloadUtil
+import com.junkfood.seal.util.CarouselSelection
 import com.junkfood.seal.util.PlaylistResult
 import com.junkfood.seal.util.PreferenceUtil.updateBoolean
 import com.junkfood.seal.util.PreferenceUtil.updateInt
@@ -88,7 +92,7 @@ fun PlaylistSelectionPage(
     onDismissRequest: () -> Unit = {},
 ) {
     var preferences by remember {
-        mutableStateOf(DownloadUtil.DownloadPreferences.createFromPreferences())
+        mutableStateOf(state.preferences)
     }
     var showVideoPresetDialog by remember { mutableStateOf(false) }
     var showAudioPresetDialog by remember { mutableStateOf(false) }
@@ -114,7 +118,24 @@ fun PlaylistSelectionPage(
     val configureSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     SealModalBottomSheetM2Variant(sheetState = sheetState, sheetGesturesEnabled = false) {
-        PlaylistSelectionPageImpl(result = state.result, onDismissRequest = onBack) {
+        PlaylistSelectionPageImpl(
+            result = state.result,
+            sourceUrl = state.sourceUrl,
+            onDismissRequest = onBack,
+            onSaveThumbnails = { indices ->
+                val template = CommandTemplate(
+                    id = 0,
+                    name = "Post thumbnails (${indices.joinToString(",")})",
+                    template = CarouselSelection.thumbnailCommand(indices),
+                )
+                downloader.enqueue(Task(
+                    url = state.sourceUrl,
+                    type = Task.TypeInfo.CustomCommand(template),
+                    preferences = preferences,
+                ))
+                onBack()
+            },
+        ) {
             taskList = it
             showConfigurationSheet = true
         }
@@ -151,7 +172,13 @@ fun PlaylistSelectionPage(
                 onDownload = {
                     val preferences = preferences.copy(extractAudio = it == Audio)
                     taskList
-                        .map { it.copy(task = it.task.copy(preferences = preferences)) }
+                        .map { selected ->
+                            selected.copy(task = Task(
+                                url = selected.task.url,
+                                type = selected.task.type,
+                                preferences = preferences,
+                            ))
+                        }
                         .forEach(downloader::enqueue)
                     onDismissConfigurationSheet()
                     onBack()
@@ -217,7 +244,9 @@ fun PlaylistSelectionPage(
 @Composable
 fun PlaylistSelectionPageImpl(
     result: PlaylistResult,
+    sourceUrl: String,
     onDismissRequest: () -> Unit = {},
+    onSaveThumbnails: (List<Int>) -> Unit,
     onConfirmSelection: (List<TaskFactory.TaskWithState>) -> Unit,
 ) {
     val view = LocalView.current
@@ -240,7 +269,15 @@ fun PlaylistSelectionPageImpl(
         }
     val scrollBehavior = TopAppBarDefaults.pinnedScrollBehavior()
     var showDialog by remember { mutableStateOf(false) }
-    val playlistCount = result.entries?.size ?: 0
+    val entries = result.entries.orEmpty()
+    val available = remember(entries) {
+        entries.mapIndexedNotNull { index, entry ->
+            if (entry.unavailable) null else index + 1
+        }.toSet()
+    }
+    val selected = CarouselSelection.validIndices(selectedItems, available)
+    val allSelected = available.isNotEmpty() && selected.size == available.size
+    val slideHint = remember(sourceUrl) { CarouselSelection.requestedInstagramSlide(sourceUrl) }
 
     Scaffold(
         modifier = Modifier.fillMaxSize().nestedScroll(scrollBehavior.nestedScrollConnection),
@@ -249,11 +286,11 @@ fun PlaylistSelectionPageImpl(
                 title = {
                     Text(
                         text =
-                            if (selectedItems.isEmpty())
+                            if (selected.isEmpty())
                                 stringResource(id = R.string.download_playlist)
                             else
                                 stringResource(id = R.string.selected_item_count)
-                                    .format(selectedItems.size),
+                                    .format(selected.size),
                         style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp),
                     )
                 },
@@ -269,17 +306,16 @@ fun PlaylistSelectionPageImpl(
                             view.slightHapticFeedback()
                             onConfirmSelection(
                                 TaskFactory.createWithPlaylistResult(
-                                    playlistUrl =
-                                        result.originalUrl ?: result.webpageUrl.toString(),
-                                    indexList = selectedItems,
+                                    playlistUrl = sourceUrl,
+                                    indexList = selected,
                                     playlistResult = result,
                                     preferences = DownloadUtil.DownloadPreferences.EMPTY,
                                 )
                             )
                         },
-                        enabled = selectedItems.isNotEmpty(),
+                        enabled = selected.isNotEmpty(),
                     ) {
-                        Text(text = stringResource(R.string.start_download))
+                        Text(text = stringResource(R.string.carousel_video_audio))
                     }
                 },
                 scrollBehavior = scrollBehavior,
@@ -291,29 +327,29 @@ fun PlaylistSelectionPageImpl(
                 verticalArrangement = Arrangement.Center,
             ) {
                 HorizontalDivider(modifier = Modifier.fillMaxWidth())
+                FilledTonalButton(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    enabled = selected.isNotEmpty(),
+                    onClick = { onSaveThumbnails(selected) },
+                ) { Text(stringResource(R.string.carousel_save_thumbnails)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Row(
                         modifier =
                             Modifier.selectable(
-                                selected =
-                                    selectedItems.size == playlistCount && selectedItems.size != 0,
+                                selected = allSelected,
                                 indication = null,
                                 interactionSource = remember { MutableInteractionSource() },
                                 onClick = {
                                     view.slightHapticFeedback()
-                                    if (selectedItems.size == playlistCount) selectedItems.clear()
-                                    else {
-                                        selectedItems.clear()
-                                        selectedItems.addAll(1..playlistCount)
-                                    }
+                                    selectedItems.clear()
+                                    if (!allSelected) selectedItems.addAll(available.sorted())
                                 },
                             ),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Checkbox(
                             modifier = Modifier.padding(16.dp),
-                            checked =
-                                selectedItems.size == playlistCount && selectedItems.size != 0,
+                            checked = allSelected,
                             onCheckedChange = null,
                         )
                         Text(
@@ -350,17 +386,39 @@ fun PlaylistSelectionPageImpl(
                     )
                 }
 
-                itemsIndexed(items = result.entries ?: emptyList()) { indexFromZero, entry ->
+                item {
+                    Text(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                        text = stringResource(R.string.carousel_preview_limit),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (slideHint != null) {
+                    item {
+                        Text(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            text = stringResource(R.string.carousel_slide_hint, slideHint),
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                itemsIndexed(items = entries) { indexFromZero, entry ->
                     val index = indexFromZero + 1
-                    TooltipBox(
+                    if (entry.unavailable) {
+                        Text(
+                            modifier = Modifier.fillMaxWidth().padding(16.dp),
+                            text = stringResource(R.string.carousel_item_unavailable, index),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else TooltipBox(
                         state = rememberTooltipState(),
                         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
                         tooltip = { PlainTooltip { Text(text = entry.title ?: index.toString()) } },
                     ) {
                         PlaylistItem(
                             modifier = Modifier.padding(horizontal = 12.dp),
-                            imageModel = entry.thumbnails?.lastOrNull()?.url ?: "",
-                            title = entry.title ?: index.toString(),
+                            imageModel = entry.thumbnails?.lastOrNull()?.url ?: entry.thumbnail ?: "",
+                            title = "$index. ${entry.title.orEmpty()}",
                             author =
                                 entry.channel
                                     ?: entry.uploader
@@ -383,7 +441,7 @@ fun PlaylistSelectionPageImpl(
             onDismissRequest = { showDialog = false },
             onConfirm = {
                 selectedItems.clear()
-                selectedItems.addAll(it)
+                selectedItems.addAll(CarouselSelection.validIndices(it, available))
             },
         )
     }

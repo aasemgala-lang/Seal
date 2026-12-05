@@ -454,4 +454,10 @@
     <string name="media_filter_images">الصور</string>
     <string name="media_filter_other">أخرى</string>
     <string name="media_filter_empty">لا توجد تحميلات مطابقة</string>
+    <string name="carousel_select_items">اختيار عناصر المنشور</string>
+    <string name="carousel_video_audio">فيديو / صوت</string>
+    <string name="carousel_save_thumbnails">حفظ المعاينات المحددة</string>
+    <string name="carousel_preview_limit">تظهر فقط العناصر التي يتيحها المحرك. المعاينات قد تختلف عن الصور الأصلية، وقد لا تظهر بعض شرائح الصور.</string>
+    <string name="carousel_item_unavailable">العنصر %1$d غير متاح</string>
+    <string name="carousel_slide_hint">الرابط يشير إلى الشريحة %1$d. طابق المعاينة يدويًا لأن ترتيب القائمة قد يختلف.</string>
 </resources>
