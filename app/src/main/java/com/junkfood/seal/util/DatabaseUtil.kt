@@ -31,8 +31,10 @@ object DatabaseUtil {
 
     init {
         applicationScope.launch {
-            getTemplateFlow().collect {
-                if (it.isEmpty()) PreferenceUtil.initializeTemplateSample()
+            getTemplateFlow().collect { templates ->
+                if (templates.isEmpty()) PreferenceUtil.initializeTemplateSample()
+                // Seed the image command once, including upgrades with existing templates.
+                PreferenceUtil.initializeImageTemplate(selectByDefault = templates.isEmpty())
             }
         }
     }

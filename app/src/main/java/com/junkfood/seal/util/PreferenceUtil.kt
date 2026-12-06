@@ -73,6 +73,7 @@ const val CONVERT_SUBTITLE = "convert_subtitle"
 const val AUTO_TRANSLATED_SUBTITLES = "translated_subs"
 
 const val TEMPLATE_ID = "template_id"
+private const val IMAGE_TEMPLATE_SEEDED = "image_template_seeded_v1"
 const val MAX_FILE_SIZE = "max_file_size"
 const val SPONSORBLOCK = "sponsorblock"
 const val SPONSORBLOCK_CATEGORIES = "sponsorblock_categories"
@@ -372,6 +373,25 @@ object PreferenceUtil {
                 )
                 .toInt()
         )
+    }
+
+    /** Keep existing user commands and selection when adding the image preset on upgrade. */
+    internal suspend fun initializeImageTemplate(selectByDefault: Boolean) {
+        if (IMAGE_TEMPLATE_SEEDED.getBoolean()) return
+        val templates = DatabaseUtil.getTemplateList()
+        val existing = templates.firstOrNull { ImageCommandPreset.matches(it.template) }
+        val imageId = existing?.id ?: DatabaseUtil.insertTemplate(
+            CommandTemplate(
+                id = 0,
+                name = ImageCommandPreset.availableName(templates.map { it.name }),
+                template = ImageCommandPreset.COMMAND,
+            )
+        ).toInt()
+        if (selectByDefault || templates.none { it.id == TEMPLATE_ID.getInt() }) {
+            TEMPLATE_ID.updateInt(imageId)
+        }
+        // Mark only after the template is available, so a failed insert can be retried.
+        IMAGE_TEMPLATE_SEEDED.updateBoolean(true)
     }
 
     data class AppSettings(
